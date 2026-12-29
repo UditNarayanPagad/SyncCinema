@@ -32,10 +32,12 @@ import {
   inspectLocalMovieFile,
   type LocalMovieInspection,
 } from '../lib/capabilities';
+import { saveRoomHistoryEntry } from '../lib/roomHistory';
 
 interface CreateRoomPageProps {
   displayName: string;
   avatarId: string;
+  initialRoomName?: string;
   onChangeProfile: (name: string, avatarId: string) => void;
   onBack: () => void;
   onEnterLobby: (params: {
@@ -51,11 +53,12 @@ interface CreateRoomPageProps {
 export function CreateRoomPage({
   displayName,
   avatarId,
+  initialRoomName,
   onChangeProfile,
   onBack,
   onEnterLobby,
 }: CreateRoomPageProps) {
-  const [roomName, setRoomName] = useState('Friday Night Cinema');
+  const [roomName, setRoomName] = useState(initialRoomName || 'Friday Night Cinema');
   const [password, setPassword] = useState('');
   const [playbackControl, setPlaybackControl] = useState<PlaybackControlPolicy>('host-only');
   const [presenterPolicy, setPresenterPolicy] = useState<PresenterPolicy>('approved');
@@ -108,8 +111,9 @@ export function CreateRoomPage({
     setError(null);
     setCreating(true);
     try {
+      const finalRoomName = roomName.trim() || 'Watch Party';
       const res = await createRoomApi({
-        roomName: roomName.trim() || 'Watch Party',
+        roomName: finalRoomName,
         displayName: trimmedName,
         avatarId,
         password: password.trim() || undefined,
@@ -117,6 +121,18 @@ export function CreateRoomPage({
         presenterPolicy,
         requireApproval,
         pauseOnBuffer,
+      });
+      saveRoomHistoryEntry({
+        roomId: res.roomId,
+        roomCode: res.roomCode,
+        roomName: finalRoomName,
+        role: 'host',
+        hostToken: res.hostToken,
+        participantId: res.participantId,
+        lastMovieTitle: movieInspection?.title ?? null,
+        hasPassword: Boolean(password.trim()),
+        joinedAt: Date.now(),
+        lastActiveAt: Date.now(),
       });
       setCreatedRoom(res);
     } catch (err) {

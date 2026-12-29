@@ -48,6 +48,7 @@ interface CustomVideoPlayerProps {
   canPresent: boolean;
   canControlPlayback: boolean;
   isFullscreen: boolean;
+  isFullMode?: boolean;
   theaterMode: boolean;
   supportsPiP: boolean;
   needsAudioUnlock: boolean;
@@ -73,6 +74,7 @@ interface CustomVideoPlayerProps {
   onChangeQuality: (preset: VideoQualityPreset) => void;
   onChangeMovieVolume: (vol: number) => void;
   onToggleFullscreen: () => void;
+  onToggleFullMode?: () => void;
   onToggleTheater: () => void;
   onPickLocalMovie: () => void;
   onRequestPresent: () => void;
@@ -105,6 +107,7 @@ export function CustomVideoPlayer({
   canPresent,
   canControlPlayback,
   isFullscreen,
+  isFullMode = false,
   theaterMode,
   supportsPiP,
   needsAudioUnlock,
@@ -130,6 +133,7 @@ export function CustomVideoPlayer({
   onChangeQuality,
   onChangeMovieVolume,
   onToggleFullscreen,
+  onToggleFullMode,
   onToggleTheater,
   onPickLocalMovie,
   onRequestPresent,
@@ -421,7 +425,9 @@ export function CustomVideoPlayer({
       id="synccinema-player-stage"
       onMouseMove={bumpControls}
       onClick={handleStageTap}
-      className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-black border border-white/10 select-none"
+      className={`relative flex h-full w-full items-center justify-center overflow-hidden bg-black select-none ${
+        isFullMode || isFullscreen ? 'rounded-none border-0' : 'rounded-2xl border border-white/10'
+      }`}
     >
       {/* Hidden subtitle file picker */}
       <input
@@ -1103,6 +1109,23 @@ export function CustomVideoPlayer({
                   title="Picture-in-Picture"
                 >
                   <PictureInPicture2 size={16} />
+                </button>
+              )}
+
+              {/* 1-Tap Full Mode (Full Screen Movie + Only Front Person / 2 Videos) */}
+              {onToggleFullMode && (
+                <button
+                  id="player-full-mode-btn"
+                  type="button"
+                  onClick={onToggleFullMode}
+                  className={`flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-medium transition-colors ${
+                    isFullMode
+                      ? 'bg-[#8B5CF6] text-white'
+                      : 'bg-white/10 text-zinc-100 hover:bg-white/20'
+                  }`}
+                  title={isFullMode ? 'Exit Full Mode' : 'Full Mode (movie fullscreen + 1–2 videos)'}
+                >
+                  <span>{isFullMode ? 'Exit Full' : 'Full Mode'}</span>
                 </button>
               )}
 

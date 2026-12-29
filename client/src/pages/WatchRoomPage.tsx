@@ -2,13 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   AlertTriangle,
+  Camera,
+  CameraOff,
   Check,
   Copy,
   Film,
   Info,
   Loader2,
   Lock,
+  Mic,
+  MicOff,
+  Minimize2,
   Radio,
+  RotateCcw,
   Share2,
   ShieldAlert,
   Upload,
@@ -53,6 +59,7 @@ import {
 import { ClockSyncClient, computeProjectedMovieTime } from '../lib/clockSync';
 import { captureLocalMovieTracks } from '../lib/localMovieCapture';
 import { createMediaTransport, type MediaTransport } from '../lib/mediaTransport';
+import { saveRoomHistoryEntry } from '../lib/roomHistory';
 import { startScreenShareCapture } from '../lib/screenShare';
 import {
   convertSrtOrVttToWebVtt,
@@ -1217,6 +1224,31 @@ export function WatchRoomPage({
     }
   };
 
+  // Persist room visit, host credentials, and last watched movie into History for 1-tap Rejoin
+  useEffect(() => {
+    if (!snapshot || !localParticipantId) return;
+    saveRoomHistoryEntry({
+      roomId: snapshot.roomId,
+      roomCode: snapshot.roomCode,
+      roomName: snapshot.settings.name,
+      role: isHost ? 'host' : 'guest',
+      hostToken: isHost ? hostToken : undefined,
+      participantId: localParticipantId,
+      lastMovieTitle: snapshot.movie?.title ?? undefined,
+      hasPassword: snapshot.settings.hasPassword,
+      lastActiveAt: Date.now(),
+    });
+  }, [
+    snapshot?.roomId,
+    snapshot?.roomCode,
+    snapshot?.settings.name,
+    snapshot?.settings.hasPassword,
+    snapshot?.movie?.title,
+    isHost,
+    hostToken,
+    localParticipantId,
+  ]);
+
   if (fatalError) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#09090B] px-5 text-center text-white">
@@ -1226,13 +1258,23 @@ export function WatchRoomPage({
           </div>
           <h1 className="text-xl font-bold">Unable to Enter Watch Party</h1>
           <p className="text-sm text-zinc-400">{fatalError}</p>
-          <button
-            type="button"
-            onClick={() => onExitRoom()}
-            className="cinema-btn-primary w-full"
-          >
-            Return to Home
-          </button>
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="cinema-btn-secondary flex-1"
+            >
+              <RotateCcw size={15} />
+              Try Rejoin
+            </button>
+            <button
+              type="button"
+              onClick={() => onExitRoom()}
+              className="cinema-btn-primary flex-1"
+            >
+              Return to Home
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1269,7 +1311,9 @@ export function WatchRoomPage({
     return a.joinedAt - b.joinedAt;
   });
 
+  const isFullMode = layoutMode === 'full-mode';
   const isOverlayLayout =
+    isFullMode ||
     layoutMode === 'fullscreen-movie' ||
     layoutMode === 'couple' ||
     layoutMode === 'floating-video' ||
@@ -1287,6 +1331,7 @@ export function WatchRoomPage({
       canPresent={canPresent}
       canControlPlayback={canControlPlayback}
       isFullscreen={isFullscreen}
+      isFullMode={isFullMode}
       theaterMode={theaterMode}
       supportsPiP={caps.supportsPiP}
       needsAudioUnlock={!mixerTelemetry.unlocked && snapshot.activeShareMode !== 'none'}
@@ -1360,6 +1405,13 @@ export function WatchRoomPage({
       }
       onChangeMovieVolume={(vol) => updateMixerSettings({ movieVolume: vol })}
       onToggleFullscreen={() => void handleToggleFullscreen()}
+      onToggleFullMode={() => {
+        setLayoutMode((cur) => {
+          const next = cur === 'full-mode' ? 'cinema' : 'full-mode';
+          if (next === 'full-mode') setSidebarOpen(false);
+          return next;
+        });
+      }}
       onToggleTheater={() => {
         setTheaterMode((t) => {
           const next = !t;
@@ -1398,6 +1450,53 @@ export function WatchRoomPage({
         }
       }}
     >
+      {/* Minimal floating call & exit pill inside edge-to-edge Full Mode */}
+      {isFullMode && (
+        <div
+          id="full-mode-floating-bar"
+          onClick={(e) => e.stopPropagation()}
+          className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/70 border border-white/15 px-2.5 py-1.5 backdrop-blur-md shadow-cinema"
+        >
+          <button
+            type="button"
+            disabled={Boolean(localParticipant?.micMutedByHost)}
+            onClick={() => {
+              if (micEnabled) void disableLocalMic();
+              else void enableLocalMic(selectedAudioInputId);
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-white transition-colors ${
+              micEnabled ? 'bg-white/15 hover:bg-white/25' : 'bg-rose-600 hover:bg-rose-500'
+            }`}
+            title={micEnabled ? 'Mute mic' : 'Unmute mic'}
+          >
+            {micEnabled ? <Mic size={13} /> : <MicOff size={13} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (camEnabled) void disableLocalCamera();
+              else void enableLocalCamera(selectedVideoInputId, facingMode, backgroundBlur);
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-white transition-colors ${
+              camEnabled ? 'bg-white/15 hover:bg-white/25' : 'bg-rose-600 hover:bg-rose-500'
+            }`}
+            title={camEnabled ? 'Turn off camera' : 'Turn on camera'}
+          >
+            {camEnabled ? <Camera size={13} /> : <CameraOff size={13} />}
+          </button>
+          <div className="h-4 w-px bg-white/15" />
+          <button
+            id="exit-full-mode-btn"
+            type="button"
+            onClick={() => setLayoutMode('cinema')}
+            className="inline-flex items-center gap-1 rounded-full bg-[#8B5CF6]/85 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#7C3AED]"
+          >
+            <Minimize2 size={12} />
+            Exit Full Mode
+          </button>
+        </div>
+      )}
+
       {isOverlayLayout && (
         <FloatingParticipantDeck
           participants={orderedParticipants}
@@ -1407,6 +1506,8 @@ export function WatchRoomPage({
           pinnedParticipantId={pinnedParticipantId}
           mirrorLocal={facingMode === 'user'}
           coupleMode={layoutMode === 'couple'}
+          fullMode={isFullMode}
+          initialViewCount={isFullMode ? 1 : 2}
           onTogglePin={(pid) =>
             setPinnedParticipantId((cur) => (cur === pid ? null : pid))
           }
@@ -1433,8 +1534,8 @@ export function WatchRoomPage({
         }}
       />
 
-      {/* Top Navigation Header (hidden in Fullscreen Movie mode unless hovered, kept compact) */}
-      {!isFullscreen && layoutMode !== 'fullscreen-movie' && (
+      {/* Top Navigation Header (hidden in Full Mode / Fullscreen Movie mode) */}
+      {!isFullscreen && !isFullMode && layoutMode !== 'fullscreen-movie' && (
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0E0E12] px-3 py-2 sm:px-4 sm:py-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <SyncCinemaLogo size="sm" />
@@ -1480,7 +1581,7 @@ export function WatchRoomPage({
       )}
 
       {/* Connection / TURN / Network Banners */}
-      {(connectionBanner || turnWarning) && (
+      {(connectionBanner || turnWarning) && !isFullMode && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-amber-500/15 border-b border-amber-500/25 px-4 py-1.5 text-xs text-amber-200">
           <span className="flex items-center gap-2">
             <Wifi size={14} className="shrink-0" />
@@ -1502,7 +1603,11 @@ export function WatchRoomPage({
       {/* Main Stage + Multi-Layout Viewport + Collapsible Sidebar */}
       <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden">
         {/* Video Stage Area */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2 sm:p-3">
+        <div
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden ${
+            isFullMode || isFullscreen ? 'p-0' : 'p-2 sm:p-3'
+          }`}
+        >
           {/* LAYOUT 1: CINEMA MODE (Default — Large ~75% movie + side/bottom participant strip) */}
           {layoutMode === 'cinema' && !isFullscreen && (
             <div className="flex h-full min-h-0 flex-col gap-3 xl:flex-row">
@@ -1531,7 +1636,7 @@ export function WatchRoomPage({
             </div>
           )}
 
-          {/* LAYOUT 2, 5, 6: FULLSCREEN MOVIE / COUPLE / FLOATING VIDEO (Floating overlay tiles inside player!) */}
+          {/* LAYOUT 2, 5, 6, FULL MODE: FULLSCREEN / FULL MODE / COUPLE / FLOATING VIDEO */}
           {isOverlayLayout && <div className="h-full min-h-0 w-full">{playerNode}</div>}
 
           {/* LAYOUT 3: GOOGLE MEET GRID MODE (Participant grid + Movie/Presentation tile) */}
@@ -1599,8 +1704,8 @@ export function WatchRoomPage({
           )}
         </div>
 
-        {/* Collapsible Chat / People / Host Sidebar (Desktop right column, Mobile bottom drawer) */}
-        {sidebarOpen && !isFullscreen && (
+        {/* Collapsible Chat / People / Host Sidebar (hidden in Full Mode & Fullscreen) */}
+        {sidebarOpen && !isFullscreen && !isFullMode && (
           <div className="h-[44vh] w-full shrink-0 lg:h-full lg:w-[340px]">
             <ChatSidebar
               activeTab={sidebarTab}
@@ -1650,15 +1755,18 @@ export function WatchRoomPage({
               onUpdateSettings={(patch: Partial<RoomSettings>) =>
                 socketRef.current?.emit('room:update-settings', patch)
               }
-              onChangeMovieClick={() => movieFileInputRef.current?.click()}
+              onChangeMovieClick={() => {
+                void audioMixerRef.current?.unlock();
+                movieFileInputRef.current?.click();
+              }}
               onEndPartyForAll={() => socketRef.current?.emit('room:end')}
             />
           </div>
         )}
       </div>
 
-      {/* Google Meet-Style Bottom Control Bar */}
-      <MeetingControlBar
+      {/* Google Meet-Style Bottom Control Bar (hidden in Full Mode so movie fills 100% of screen) */}
+      {!isFullMode && <MeetingControlBar
         micEnabled={micEnabled}
         micMutedByHost={Boolean(localParticipant?.micMutedByHost)}
         camEnabled={camEnabled}
@@ -1732,7 +1840,7 @@ export function WatchRoomPage({
         }}
         onChangeLayout={(next) => {
           setLayoutMode(next);
-          if (next === 'fullscreen-movie') setSidebarOpen(false);
+          if (next === 'fullscreen-movie' || next === 'full-mode') setSidebarOpen(false);
         }}
         onOpenAudioMixer={() => setAudioMixerOpen(true)}
         onToggleParticipants={() => {
@@ -1761,7 +1869,7 @@ export function WatchRoomPage({
           socketRef.current?.emit('room:end');
           onExitRoom('You ended the watch party for everyone.');
         }}
-      />
+      />}
 
       {/* Audio Mixer Panel */}
       <AudioMixerPanel

@@ -502,6 +502,62 @@ def run_suite(transport: str) -> dict:
             )
             record("Reconnection Recovery", "Guest reconnected cleanly and recovered WebRTC tracks")
 
+            # 14. Full Mode (1 Front Person / 2 Duo Videos) + Smooth Whole-Card Floating Video Drag
+            host_page.hover("#synccinema-player-stage")
+            host_page.click("#player-full-mode-btn")
+            host_page.wait_for_selector("#full-mode-floating-bar", timeout=6000)
+            host_page.wait_for_selector("#floating-participant-deck", timeout=6000)
+            # In Full Mode, defaults to ONLY 1 video (the front person: GuestBob)
+            tiles_1 = host_page.locator("#floating-participant-deck [data-participant-tile]").count()
+            assert tiles_1 == 1, f"Expected 1 front-person tile in Full Mode, got {tiles_1}"
+            # Toggle 1 -> 2 (Front person + mini self-view)
+            host_page.click("#floating-toggle-count-btn")
+            tiles_2 = host_page.locator("#floating-participant-deck [data-participant-tile]").count()
+            assert tiles_2 == 2, f"Expected 2 duo tiles after toggle, got {tiles_2}"
+            # Test smooth whole-card drag directly on the floating deck
+            deck = host_page.locator("#floating-participant-deck")
+            before_box = deck.bounding_box()
+            assert before_box is not None
+            start_x = before_box["x"] + before_box["width"] * 0.5
+            start_y = before_box["y"] + before_box["height"] * 0.5
+            host_page.mouse.move(start_x, start_y)
+            host_page.mouse.down()
+            host_page.mouse.move(start_x - 320, start_y - 160, steps=10)
+            host_page.mouse.up()
+            time.sleep(0.2)
+            after_box = deck.bounding_box()
+            assert after_box is not None
+            moved_dx = before_box["x"] - after_box["x"]
+            moved_dy = before_box["y"] - after_box["y"]
+            assert moved_dx > 180 and moved_dy > 80, (
+                f"Floating video deck did not drag smoothly: before={before_box}, after={after_box}"
+            )
+            host_page.click("#exit-full-mode-btn")
+            host_page.wait_for_selector("#ctrl-leave-room", timeout=6000)
+            record(
+                "Full Mode (1–2 Videos) & Smooth Drag",
+                f"Verified 1-person Front -> 2-person Duo toggle and whole-card drag (moved Δx={moved_dx:.0f}px, Δy={moved_dy:.0f}px)",
+            )
+
+            # 15. Watch Party History & 1-Tap Rejoin as Host
+            host_page.click("#ctrl-leave-room")
+            host_page.click('button:has-text("Leave Room Only")')
+            host_page.wait_for_selector("#quick-rejoin-banner", timeout=10000)
+            host_page.wait_for_selector("#recent-rooms", timeout=6000)
+            host_page.click("#quick-rejoin-btn")
+            # Rejoining as Host should NOT ask for password and should show "Start & Enter Watch Party"
+            host_page.wait_for_selector('button:has-text("Start & Enter Watch Party")', timeout=10000)
+            host_page.click("#lobby-join-now-btn")
+            wait_until(
+                lambda: (s := debug_state(host_page)) and s.get("participantCount") == 2,
+                "Host rejoined live room via History/Quick Rejoin",
+                timeout=15,
+            )
+            record(
+                "History & 1-Tap Host Rejoin",
+                "Room appeared live in History + Quick Rejoin banner and restored Host permissions without re-entering password",
+            )
+
             assert not host_errors, f"Host page console errors: {host_errors}"
             assert not guest_errors, f"Guest page console errors: {guest_errors}"
             record("Zero Uncaught Runtime Errors", "Host & Guest browser consoles remained error-free")

@@ -1,35 +1,51 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
+  Clock,
+  Copy,
+  Crown,
   Film,
   Headphones,
+  History,
   Layers,
   Lock,
   MonitorPlay,
   Plus,
   Radio,
+  RotateCcw,
   ShieldCheck,
-  Smartphone,
   Sliders,
+  Smartphone,
   Sparkles,
+  Trash2,
   Users,
   Video,
-  AlertTriangle,
+  X,
 } from 'lucide-react';
-import { AVATAR_OPTIONS } from '@shared/types';
+import { AVATAR_OPTIONS, type RoomPublicInfo } from '@shared/types';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { SyncCinemaLogo } from '../components/SyncCinemaLogo';
-import { fetchServerHealth, type ServerHealthInfo } from '../lib/api';
+import { fetchRoomInfo, fetchServerHealth, type ServerHealthInfo } from '../lib/api';
 import { detectBrowserCapabilities, type BrowserCapabilities } from '../lib/capabilities';
+import {
+  clearRoomHistory,
+  formatRelativeTime,
+  getRoomHistory,
+  removeRoomHistoryEntry,
+  type RoomHistoryItem,
+} from '../lib/roomHistory';
 
 interface LandingPageProps {
   displayName: string;
   avatarId: string;
   onChangeProfile: (name: string, avatarId: string) => void;
-  onOpenCreateRoom: () => void;
+  onOpenCreateRoom: (initialRoomName?: string) => void;
   onJoinRoomCode: (codeOrUrl: string) => void;
+  onRejoinHistory: (item: RoomHistoryItem) => void;
   joinError?: string | null;
 }
 
@@ -39,18 +55,52 @@ export function LandingPage({
   onChangeProfile,
   onOpenCreateRoom,
   onJoinRoomCode,
+  onRejoinHistory,
   joinError,
 }: LandingPageProps) {
   const [roomInput, setRoomInput] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [caps, setCaps] = useState<BrowserCapabilities | null>(null);
   const [health, setHealth] = useState<ServerHealthInfo | null>(null);
+  const [history, setHistory] = useState<RoomHistoryItem[]>(() => getRoomHistory());
+  const [liveStatus, setLiveStatus] = useState<Record<string, RoomPublicInfo | null>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     setCaps(detectBrowserCapabilities());
     fetchServerHealth()
       .then(setHealth)
       .catch(() => setHealth(null));
+  }, []);
+
+  // Probe live status of recent rooms so users can see which ones can be rejoined immediately
+  useEffect(() => {
+    const items = getRoomHistory();
+    setHistory(items);
+    if (items.length === 0) return;
+
+    let cancelled = false;
+    void Promise.all(
+      items.slice(0, 8).map(async (item) => {
+        try {
+          const info = await fetchRoomInfo(item.roomId);
+          return [item.roomId, info] as const;
+        } catch {
+          return [item.roomId, null] as const;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const map: Record<string, RoomPublicInfo | null> = {};
+      for (const [id, info] of entries) {
+        map[id] = info;
+      }
+      setLiveStatus(map);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
@@ -61,12 +111,34 @@ export function LandingPage({
       return;
     }
     setLocalError(null);
-    // Extract roomId if user pasted a full invite URL like https://.../room/<id>
     const urlMatch = /\/room\/([a-zA-Z0-9_-]+)/.exec(cleaned);
     onJoinRoomCode(urlMatch ? urlMatch[1] : cleaned);
   };
 
+  const handleRemoveHistory = (roomId: string) => {
+    setHistory(removeRoomHistoryEntry(roomId));
+  };
+
+  const handleClearHistory = () => {
+    clearRoomHistory();
+    setHistory([]);
+    setLiveStatus({});
+  };
+
+  const handleCopyInvite = async (roomId: string) => {
+    const url = `${window.location.origin}/room/${roomId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(roomId);
+      window.setTimeout(() => setCopiedId((cur) => (cur === roomId ? null : cur)), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
   const activeError = localError || joinError;
+  const activeRejoinItem = history.find((item) => Boolean(liveStatus[item.roomId]));
+  const activeRejoinInfo = activeRejoinItem ? liveStatus[activeRejoinItem.roomId] : null;
 
   return (
     <div className="min-h-screen bg-[#09090B] text-white overflow-x-hidden">
@@ -80,6 +152,11 @@ export function LandingPage({
       <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
         <SyncCinemaLogo size="md" />
         <nav className="hidden items-center gap-7 text-sm text-zinc-400 md:flex">
+          {history.length > 0 && (
+            <a href="#recent-rooms" className="transition-colors hover:text-white">
+              History ({history.length})
+            </a>
+          )}
           <a href="#how-it-works" className="transition-colors hover:text-white">
             How It Works
           </a>
@@ -100,7 +177,7 @@ export function LandingPage({
           <button
             id="nav-create-room-btn"
             type="button"
-            onClick={onOpenCreateRoom}
+            onClick={() => onOpenCreateRoom()}
             className="cinema-btn-primary py-2.5 px-4 text-xs sm:text-sm"
           >
             <Plus size={16} />
@@ -110,7 +187,50 @@ export function LandingPage({
       </header>
 
       {/* Hero Section */}
-      <main className="relative z-10 mx-auto max-w-7xl px-5 pb-24 pt-10 sm:px-8 lg:pt-16">
+      <main className="relative z-10 mx-auto max-w-7xl px-5 pb-24 pt-6 sm:px-8 lg:pt-12">
+        {/* 1-Tap Rejoin Banner if a recent watch party is still live */}
+        {activeRejoinItem && activeRejoinInfo && (
+          <motion.div
+            id="quick-rejoin-banner"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-8 flex flex-col gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.08] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                <Radio size={18} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
+                  <span className="truncate">{activeRejoinInfo.name}</span>
+                  <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[11px] text-zinc-200">
+                    {activeRejoinInfo.roomCode}
+                  </span>
+                  {activeRejoinItem.role === 'host' && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      <Crown size={10} /> Host
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-emerald-200/80">
+                  Still live · {activeRejoinInfo.participantCount} in room
+                  {activeRejoinInfo.movieTitle ? ` · Watching "${activeRejoinInfo.movieTitle}"` : ''}
+                </p>
+              </div>
+            </div>
+
+            <button
+              id="quick-rejoin-btn"
+              type="button"
+              onClick={() => onRejoinHistory(activeRejoinItem)}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400"
+            >
+              <RotateCcw size={14} />
+              Rejoin Room
+            </button>
+          </motion.div>
+        )}
+
         <div className="grid items-start gap-12 lg:grid-cols-12 lg:gap-10">
           {/* Left Hero Column */}
           <motion.div
@@ -136,17 +256,14 @@ export function LandingPage({
               <button
                 id="hero-create-room-btn"
                 type="button"
-                onClick={onOpenCreateRoom}
+                onClick={() => onOpenCreateRoom()}
                 className="cinema-btn-primary h-12 px-6 text-base shadow-lg shadow-[#8B5CF6]/20"
               >
                 <Film size={18} />
                 Create Watch Party
                 <ArrowRight size={16} />
               </button>
-              <a
-                href="#how-it-works"
-                className="cinema-btn-secondary h-12 px-6 text-base"
-              >
+              <a href="#how-it-works" className="cinema-btn-secondary h-12 px-6 text-base">
                 See How It Works
               </a>
             </div>
@@ -303,6 +420,144 @@ export function LandingPage({
           </motion.div>
         </div>
 
+        {/* Recent Watch Parties & Rejoin History */}
+        {history.length > 0 && (
+          <section id="recent-rooms" className="mt-16">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-[#8B5CF6]">
+                  <History size={13} />
+                  Recent Rooms &amp; Rejoin
+                </p>
+                <h2 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                  Watch Party History
+                </h2>
+              </div>
+              <button
+                id="clear-history-btn"
+                type="button"
+                onClick={handleClearHistory}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#18181B] px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-rose-500/40 hover:text-rose-300"
+              >
+                <Trash2 size={13} />
+                Clear History
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {history.map((item) => {
+                const info = liveStatus[item.roomId];
+                const isLive = Boolean(info);
+                const checked = item.roomId in liveStatus;
+                return (
+                  <div
+                    key={item.roomId}
+                    data-history-room={item.roomId}
+                    className="cinema-card flex flex-col justify-between rounded-2xl p-4 transition-colors hover:border-white/15"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="truncate text-sm font-semibold text-white">
+                              {info?.name || item.roomName}
+                            </h3>
+                            {item.role === 'host' && (
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300"
+                                title="You created this room — host permissions restored on rejoin"
+                              >
+                                <Crown size={10} /> Host
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400">
+                            <span className="font-mono text-zinc-300">{item.roomCode}</span>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock size={10} />
+                              {formatRelativeTime(item.lastActiveAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveHistory(item.roomId)}
+                          className="rounded-lg p-1 text-zinc-500 hover:bg-white/10 hover:text-zinc-200"
+                          title="Remove from history"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+                        {isLive ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 font-medium text-emerald-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                            Live · {info?.participantCount ?? 0} in room
+                          </span>
+                        ) : checked ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-zinc-400">
+                            Session ended
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-0.5 text-zinc-400">
+                            Checking…
+                          </span>
+                        )}
+
+                        {(info?.movieTitle || item.lastMovieTitle) && (
+                          <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[#8B5CF6]/15 px-2.5 py-0.5 text-[#C4B5FD]">
+                            <Film size={10} className="shrink-0" />
+                            <span className="truncate">{info?.movieTitle || item.lastMovieTitle}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center gap-2">
+                      {isLive ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onRejoinHistory(item)}
+                            className="cinema-btn-primary flex-1 py-2 text-xs"
+                          >
+                            <RotateCcw size={13} />
+                            Rejoin{item.role === 'host' ? ' as Host' : ''}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyInvite(item.roomId)}
+                            className="cinema-btn-secondary px-3 py-2 text-xs"
+                            title="Copy invite link"
+                          >
+                            {copiedId === item.roomId ? (
+                              <Check size={13} className="text-emerald-400" />
+                            ) : (
+                              <Copy size={13} />
+                            )}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCreateRoom(item.roomName)}
+                          className="cinema-btn-secondary flex-1 py-2 text-xs"
+                        >
+                          <Plus size={13} />
+                          Start Fresh Room
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* How It Works Section */}
         <section id="how-it-works" className="mt-24 pt-6">
           <div className="max-w-2xl">
@@ -320,7 +575,7 @@ export function LandingPage({
                 step: '01',
                 icon: Film,
                 title: 'Pick Your Local Movie',
-                body: 'Drop an MP4, WebM, MOV, or MKV straight from your laptop. SyncCinema verifies real video and audio codec support and streams directly—zero pre-upload waiting.',
+                body: 'Drop an MP4, WebM, MOV, or MKV straight from your device. SyncCinema verifies real video and audio codec support and streams directly—zero pre-upload waiting.',
               },
               {
                 step: '02',
@@ -332,7 +587,7 @@ export function LandingPage({
                 step: '03',
                 icon: Radio,
                 title: 'Watch & Video Call Live',
-                body: 'Play, pause, seek, share SRT/VTT subtitles, switch to screen sharing, and chat face-to-face—all while movie audio and voice channels remain completely independent.',
+                body: 'Play, pause, seek, share SRT/VTT subtitles, enter Full Mode with 1–2 draggable floating videos, and talk face-to-face with independent audio mixing.',
               },
             ].map((item) => {
               const Icon = item.icon;
@@ -383,12 +638,12 @@ export function LandingPage({
               {
                 icon: MonitorPlay,
                 title: 'Local Movie + Screen Sharing',
-                desc: 'Stream private local movies via captureStream + Web Audio, or switch seamlessly to Google Meet-style screen & tab audio sharing.',
+                desc: 'Stream private local movies via captureStream + Web Audio, or switch seamlessly to Google Meet-style screen & tab audio sharing on desktop.',
               },
               {
                 icon: Layers,
-                title: '6 Viewing Layouts',
-                desc: 'Switch between Cinema, Fullscreen Movie with floating video overlays, Google Meet Grid, Side-by-Side, Couple, and Floating Video modes.',
+                title: 'Full Mode & 7 Viewing Layouts',
+                desc: 'Switch into edge-to-edge Full Mode with only the front person or duo freely draggable anywhere, plus Cinema, Meet Grid, Side-by-Side, and Couple modes.',
               },
               {
                 icon: Headphones,
@@ -397,8 +652,8 @@ export function LandingPage({
               },
               {
                 icon: Lock,
-                title: 'Private Rooms & Host Controls',
-                desc: 'Cryptographic room IDs, scrypt passwords, room lock, join approvals, kick, host-mute, and zero permanent media storage.',
+                title: 'Private Rooms, History & Rejoin',
+                desc: 'Cryptographic room IDs, scrypt passwords, room lock, join approvals, host-reclaim rejoin after refresh, and zero permanent media storage.',
               },
             ].map((feat) => {
               const Icon = feat.icon;
@@ -426,10 +681,10 @@ export function LandingPage({
                   Cross-Device Support
                 </div>
                 <h2 className="mt-1.5 text-xl font-bold text-white">
-                  Host on Desktop, Join from Anywhere
+                  Host on Desktop or Android Chrome, Join from Anywhere
                 </h2>
                 <p className="mt-1.5 max-w-2xl text-sm text-zinc-400">
-                  Desktop Chrome, Edge, and Firefox support zero-upload WebRTC direct movie capture.
+                  Chrome, Edge, and Firefox support zero-upload WebRTC direct movie streaming.
                   Android, iPhone, iPad, and Safari devices can join any room with full video,
                   audio, chat, and calling—or host via our opt-in temporary FFmpeg relay when
                   browsers lack <code className="text-zinc-200">captureStream()</code>.
@@ -437,7 +692,7 @@ export function LandingPage({
               </div>
               <button
                 type="button"
-                onClick={onOpenCreateRoom}
+                onClick={() => onOpenCreateRoom()}
                 className="cinema-btn-primary shrink-0"
               >
                 Start a Room Now

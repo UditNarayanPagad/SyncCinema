@@ -64,6 +64,7 @@ interface MeetingControlBarProps {
 }
 
 const LAYOUT_OPTIONS: Array<{ id: LayoutMode; label: string; desc: string }> = [
+  { id: 'full-mode', label: 'Full Mode (1–2 Videos)', desc: 'Full screen movie + front person or duo only' },
   { id: 'cinema', label: 'Cinema Mode', desc: 'Large movie + side video strip' },
   { id: 'fullscreen-movie', label: 'Fullscreen Movie', desc: 'Full canvas + floating video overlays' },
   { id: 'meet-grid', label: 'Google Meet Mode', desc: 'Participant grid + movie stage' },

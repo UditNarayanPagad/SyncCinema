@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { RoomPublicInfo } from '@shared/types';
 import { fetchRoomInfo } from './lib/api';
 import type { LocalMovieInspection } from './lib/capabilities';
+import { findRoomHistory, type RoomHistoryItem } from './lib/roomHistory';
 import { CreateRoomPage } from './pages/CreateRoomPage';
 import { LandingPage } from './pages/LandingPage';
 import { PreJoinLobby, type LobbyJoinConfig } from './pages/PreJoinLobby';
@@ -9,7 +10,7 @@ import { WatchRoomPage } from './pages/WatchRoomPage';
 
 type AppRoute =
   | { view: 'landing' }
-  | { view: 'create' }
+  | { view: 'create'; initialRoomName?: string }
   | {
       view: 'lobby';
       roomInfo: RoomPublicInfo;
@@ -54,33 +55,43 @@ export function App() {
     setDisplayName(name);
     setAvatarId(avatar);
     try {
-      localStorage.setItem('synccinema.profile', JSON.stringify({ displayName: name, avatarId: avatar }));
+      localStorage.setItem(
+        'synccinema.profile',
+        JSON.stringify({ displayName: name, avatarId: avatar })
+      );
     } catch {
       // ignore
     }
   }, []);
 
-  const navigateToRoomLobby = useCallback(async (idOrCode: string) => {
-    setGlobalError(null);
-    setLoadingRoom(true);
-    try {
-      const info = await fetchRoomInfo(idOrCode);
-      window.history.pushState({}, '', `/room/${info.roomId}`);
-      setRoute({
-        view: 'lobby',
-        roomInfo: info,
-        initialLocalMovie: null,
-      });
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Invalid room code or link.');
-      window.history.replaceState({}, '', '/');
-      setRoute({ view: 'landing' });
-    } finally {
-      setLoadingRoom(false);
-    }
-  }, []);
+  const navigateToRoomLobby = useCallback(
+    async (idOrCode: string, explicitHistory?: RoomHistoryItem) => {
+      setGlobalError(null);
+      setLoadingRoom(true);
+      try {
+        const info = await fetchRoomInfo(idOrCode);
+        // Automatically recover stored hostToken & participantId from history so refreshing or rejoining restores Host status!
+        const stored = explicitHistory ?? findRoomHistory(info.roomId) ?? findRoomHistory(idOrCode);
+        window.history.pushState({}, '', `/room/${info.roomId}`);
+        setRoute({
+          view: 'lobby',
+          roomInfo: info,
+          hostToken: stored?.hostToken,
+          participantId: stored?.participantId,
+          initialLocalMovie: null,
+        });
+      } catch (err) {
+        setGlobalError(err instanceof Error ? err.message : 'Invalid room code or link.');
+        window.history.replaceState({}, '', '/');
+        setRoute({ view: 'landing' });
+      } finally {
+        setLoadingRoom(false);
+      }
+    },
+    []
+  );
 
-  // Handle direct invite link opens like /room/<roomId>
+  // Handle direct invite link opens or browser refreshes on /room/<roomId>
   useEffect(() => {
     const syncFromUrl = () => {
       const match = /^\/room\/([a-zA-Z0-9_-]+)/.exec(window.location.pathname);
@@ -112,6 +123,7 @@ export function App() {
       <CreateRoomPage
         displayName={displayName}
         avatarId={avatarId}
+        initialRoomName={route.initialRoomName}
         onChangeProfile={handleChangeProfile}
         onBack={() => {
           window.history.pushState({}, '', '/');
@@ -191,12 +203,13 @@ export function App() {
       displayName={displayName}
       avatarId={avatarId}
       onChangeProfile={handleChangeProfile}
-      onOpenCreateRoom={() => {
+      onOpenCreateRoom={(initialRoomName) => {
         setGlobalError(null);
         window.history.pushState({}, '', '/create');
-        setRoute({ view: 'create' });
+        setRoute({ view: 'create', initialRoomName });
       }}
       onJoinRoomCode={(code) => void navigateToRoomLobby(code)}
+      onRejoinHistory={(item) => void navigateToRoomLobby(item.roomId, item)}
       joinError={globalError}
     />
   );

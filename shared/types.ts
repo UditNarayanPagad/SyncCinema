@@ -14,6 +14,7 @@ export type TransportMode = 'livekit' | 'mesh';
 
 export type LayoutMode =
   | 'cinema'
+  | 'full-mode'
   | 'fullscreen-movie'
   | 'meet-grid'
   | 'side-by-side'
