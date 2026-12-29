@@ -139,10 +139,13 @@ export async function inspectLocalMovieFile(file: File): Promise<LocalMovieInspe
   const warnings: string[] = [];
 
   const video = document.createElement('video');
-  video.preload = 'metadata';
+  video.preload = 'auto';
   video.muted = true;
   video.playsInline = true;
+  video.setAttribute('playsinline', 'true');
   video.src = objectUrl;
+
+  const isNativeContainer = ['mp4', 'webm', 'm4v', 'mov'].includes(extension);
 
   const result = await new Promise<{
     loaded: boolean;
@@ -150,44 +153,70 @@ export async function inspectLocalMovieFile(file: File): Promise<LocalMovieInspe
     width: number;
     height: number;
     hasAudioTrack: boolean;
+    audioProbed: boolean;
     errorMessage: string | null;
   }>((resolve) => {
     let settled = false;
+    let metadataTimer: number | null = null;
+
     const finish = (data: {
       loaded: boolean;
       duration: number;
       width: number;
       height: number;
       hasAudioTrack: boolean;
+      audioProbed: boolean;
       errorMessage: string | null;
     }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (metadataTimer !== null) clearTimeout(metadataTimer);
       video.onloadedmetadata = null;
       video.onloadeddata = null;
       video.onerror = null;
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore
+      }
       resolve(data);
     };
 
     const timer = window.setTimeout(() => {
+      if (video.readyState >= 1 && video.videoWidth > 0) {
+        finish({
+          loaded: true,
+          duration: Number.isFinite(video.duration) ? video.duration : 0,
+          width: video.videoWidth,
+          height: video.videoHeight,
+          hasAudioTrack: isNativeContainer,
+          audioProbed: false,
+          errorMessage: null,
+        });
+        return;
+      }
       finish({
         loaded: false,
         duration: 0,
         width: 0,
         height: 0,
         hasAudioTrack: false,
+        audioProbed: false,
         errorMessage: 'Timed out inspecting video codecs. Container or codec may be unsupported.',
       });
     }, 8000);
 
-    video.onloadeddata = async () => {
+    const probeLoadedVideo = async () => {
       const width = video.videoWidth;
       const height = video.videoHeight;
       const duration = Number.isFinite(video.duration) ? video.duration : 0;
 
       // Probe actual audio track presence across Chromium, Firefox, and Safari
       let hasAudio = false;
+      let audioProbed = false;
       const vAny = video as unknown as {
         mozHasAudio?: boolean;
         webkitAudioDecodedByteCount?: number;
@@ -198,32 +227,45 @@ export async function inspectLocalMovieFile(file: File): Promise<LocalMovieInspe
 
       if (typeof vAny.mozHasAudio === 'boolean') {
         hasAudio = vAny.mozHasAudio;
+        audioProbed = true;
       } else if (vAny.audioTracks && typeof vAny.audioTracks.length === 'number') {
         hasAudio = vAny.audioTracks.length > 0;
+        audioProbed = true;
       }
 
       if (!hasAudio && typeof vAny.captureStream === 'function') {
         try {
           // Briefly step playback muted to populate decoded audio tracks in Chromium
           await video.play().catch(() => {});
-          await new Promise((r) => setTimeout(r, 120));
+          await new Promise((r) => setTimeout(r, 140));
           const cap = vAny.captureStream();
           if (cap.getAudioTracks().length > 0) {
             hasAudio = true;
+            audioProbed = true;
           }
-          if (typeof vAny.webkitAudioDecodedByteCount === 'number' && vAny.webkitAudioDecodedByteCount > 0) {
+          if (
+            typeof vAny.webkitAudioDecodedByteCount === 'number' &&
+            vAny.webkitAudioDecodedByteCount > 0
+          ) {
             hasAudio = true;
+            audioProbed = true;
           }
           cap.getTracks().forEach((t) => t.stop());
           video.pause();
           video.currentTime = 0;
         } catch {
-          // Fallback to audio decoded count check below
+          // Mobile browsers may block detached element play(); handled gracefully below
         }
       }
 
-      if (!hasAudio && typeof vAny.webkitAudioDecodedByteCount === 'number') {
-        hasAudio = vAny.webkitAudioDecodedByteCount > 0;
+      if (!hasAudio && typeof vAny.webkitAudioDecodedByteCount === 'number' && vAny.webkitAudioDecodedByteCount > 0) {
+        hasAudio = true;
+        audioProbed = true;
+      }
+
+      // On mobile Chrome where detached element autoplay is deferred, do not falsely flag native MP4/WebM/MOV/M4V as audio-less
+      if (!audioProbed && isNativeContainer && width > 0) {
+        hasAudio = true;
       }
 
       finish({
@@ -232,8 +274,24 @@ export async function inspectLocalMovieFile(file: File): Promise<LocalMovieInspe
         width,
         height,
         hasAudioTrack: hasAudio,
+        audioProbed,
         errorMessage: null,
       });
+    };
+
+    // On mobile browsers (especially Android Chrome), loadedmetadata fires immediately while
+    // loadeddata may wait for user interaction. Give loadeddata 1.5s, then resolve cleanly via metadata!
+    video.onloadedmetadata = () => {
+      if (metadataTimer !== null) clearTimeout(metadataTimer);
+      metadataTimer = window.setTimeout(() => {
+        if (!settled && video.videoWidth > 0) {
+          void probeLoadedVideo();
+        }
+      }, 1500);
+    };
+
+    video.onloadeddata = () => {
+      void probeLoadedVideo();
     };
 
     video.onerror = () => {
@@ -248,6 +306,7 @@ export async function inspectLocalMovieFile(file: File): Promise<LocalMovieInspe
         width: 0,
         height: 0,
         hasAudioTrack: false,
+        audioProbed: false,
         errorMessage: reason,
       });
     };

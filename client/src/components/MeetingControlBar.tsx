@@ -37,6 +37,7 @@ interface MeetingControlBarProps {
   pendingRequestCount: number;
   isHost: boolean;
   isMobile: boolean;
+  supportsDisplayMedia: boolean;
   audioInputs: MediaDeviceInfo[];
   videoInputs: MediaDeviceInfo[];
   selectedAudioInputId: string;
@@ -86,6 +87,7 @@ export function MeetingControlBar({
   pendingRequestCount,
   isHost,
   isMobile,
+  supportsDisplayMedia,
   audioInputs,
   videoInputs,
   selectedAudioInputId,
@@ -295,23 +297,23 @@ export function MeetingControlBar({
         </div>
 
         {/* Center: Share Movie, Share Screen, Reactions, Raise Hand, Layout, Audio Mixer */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
           {/* Share Local Movie */}
           {canPresent && (
             <button
               id="ctrl-share-movie"
               type="button"
               onClick={onShareMovie}
-              className={`flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-all ${
+              className={`flex h-9 sm:h-10 items-center gap-1.5 rounded-full px-3 sm:px-3.5 text-xs font-medium transition-all ${
                 isSharingMovie
                   ? 'bg-[#8B5CF6] text-white'
                   : 'bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]'
               }`}
-              title="Share local movie file"
+              title="Share local offline movie file"
             >
-              <Film size={16} />
-              <span className="hidden md:inline">
-                {isSharingMovie ? 'Change Movie' : 'Share Movie'}
+              <Film size={15} />
+              <span className="inline md:inline">
+                {isSharingMovie ? 'Movie' : 'Movie'}
               </span>
             </button>
           )}
@@ -323,14 +325,20 @@ export function MeetingControlBar({
                 id="ctrl-share-screen"
                 type="button"
                 onClick={() => toggleMenu('screen')}
-                className={`flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-all ${
+                className={`flex h-9 sm:h-10 items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 text-xs font-medium transition-all ${
                   isSharingScreen
                     ? 'bg-emerald-600 text-white'
-                    : 'bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]'
+                    : supportsDisplayMedia
+                      ? 'bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]'
+                      : 'bg-[#1A1A20] text-zinc-400 hover:bg-[#222229]'
                 }`}
-                title="Share screen (Google Meet style)"
+                title={
+                  supportsDisplayMedia
+                    ? 'Share screen (Google Meet style)'
+                    : 'Screen sharing requires a desktop browser — use Movie mode on mobile'
+                }
               >
-                <MonitorUp size={16} />
+                <MonitorUp size={15} />
                 <span className="hidden md:inline">
                   {isSharingScreen ? 'Switch Screen' : 'Share Screen'}
                 </span>
@@ -340,38 +348,61 @@ export function MeetingControlBar({
                 id="ctrl-request-present"
                 type="button"
                 onClick={onRequestPresent}
-                className="flex h-10 items-center gap-1.5 rounded-full bg-[#222229] px-3.5 text-xs font-medium text-zinc-200 hover:bg-[#2C2C35]"
-                title="Request permission to present"
+                className="flex h-9 sm:h-10 items-center gap-1.5 rounded-full bg-[#222229] px-3 text-xs font-medium text-zinc-200 hover:bg-[#2C2C35]"
+                title="Request permission to share a movie or present"
               >
-                <MonitorUp size={16} />
-                <span className="hidden md:inline">Request to Present</span>
+                <MonitorUp size={15} />
+                <span className="hidden sm:inline">Request to Present</span>
               </button>
             )}
 
             {openMenu === 'screen' && (
-              <div className="absolute bottom-full left-1/2 mb-2 w-64 -translate-x-1/2 rounded-2xl bg-[#18181B] border border-white/10 p-3.5 shadow-cinema space-y-3">
+              <div className="absolute bottom-full left-1/2 mb-2 w-68 max-w-[85vw] -translate-x-1/2 rounded-2xl bg-[#18181B] border border-white/10 p-3.5 shadow-cinema space-y-3">
                 <div className="text-xs font-semibold text-white">Google Meet Screen Share</div>
-                <label className="flex cursor-pointer items-center justify-between text-xs text-zinc-300">
-                  <span>Include system / tab audio</span>
-                  <input
-                    type="checkbox"
-                    checked={screenAudioChecked}
-                    onChange={(e) => setScreenAudioChecked(e.target.checked)}
-                    className="h-4 w-4 accent-[#8B5CF6]"
-                  />
-                </label>
-                <button
-                  id="ctrl-confirm-share-screen"
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    onShareScreen(screenAudioChecked);
-                  }}
-                  className="cinema-btn-primary w-full py-2 text-xs"
-                >
-                  <MonitorUp size={14} />
-                  {isSharingScreen ? 'Switch Shared Source' : 'Choose Screen / Window / Tab'}
-                </button>
+                {supportsDisplayMedia ? (
+                  <>
+                    <label className="flex cursor-pointer items-center justify-between text-xs text-zinc-300">
+                      <span>Include system / tab audio</span>
+                      <input
+                        type="checkbox"
+                        checked={screenAudioChecked}
+                        onChange={(e) => setScreenAudioChecked(e.target.checked)}
+                        className="h-4 w-4 accent-[#8B5CF6]"
+                      />
+                    </label>
+                    <button
+                      id="ctrl-confirm-share-screen"
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onShareScreen(screenAudioChecked);
+                      }}
+                      className="cinema-btn-primary w-full py-2 text-xs"
+                    >
+                      <MonitorUp size={14} />
+                      {isSharingScreen ? 'Switch Shared Source' : 'Choose Screen / Window / Tab'}
+                    </button>
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] leading-relaxed text-zinc-300">
+                      Android Chrome and iOS Safari do not allow websites to capture the phone
+                      screen. To watch together from mobile, share a downloaded video file directly
+                      instead (or screen-share from a laptop).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onShareMovie();
+                      }}
+                      className="cinema-btn-primary w-full py-2 text-xs"
+                    >
+                      <Film size={14} />
+                      Share Offline Movie Instead
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -488,15 +519,15 @@ export function MeetingControlBar({
         </div>
 
         {/* Right: Participants, Chat, Settings, Leave / End */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           <button
             id="ctrl-participants"
             type="button"
             onClick={onToggleParticipants}
-            className="relative flex h-10 items-center gap-1.5 rounded-full bg-[#222229] px-3 text-xs font-medium text-zinc-100 hover:bg-[#2C2C35]"
+            className="relative flex h-9 sm:h-10 items-center gap-1 rounded-full bg-[#222229] px-2.5 sm:px-3 text-xs font-medium text-zinc-100 hover:bg-[#2C2C35]"
             title="Participants"
           >
-            <Users size={16} />
+            <Users size={15} />
             <span>{participantCount}</span>
             {pendingRequestCount > 0 && isHost && (
               <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EC4899] px-1 text-[10px] font-bold text-white">
@@ -509,10 +540,10 @@ export function MeetingControlBar({
             id="ctrl-chat"
             type="button"
             onClick={onToggleChat}
-            className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]"
+            className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]"
             title="Live Chat"
           >
-            <MessageSquare size={17} />
+            <MessageSquare size={16} />
             {unreadChatCount > 0 && (
               <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EC4899] px-1 text-[10px] font-bold text-white">
                 {unreadChatCount}
@@ -524,10 +555,10 @@ export function MeetingControlBar({
             id="ctrl-settings"
             type="button"
             onClick={onOpenSettings}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-[#222229] text-zinc-100 hover:bg-[#2C2C35]"
             title="Room invite, QR code & diagnostics"
           >
-            <Settings size={17} />
+            <Settings size={16} />
           </button>
 
           {/* Leave / End Call */}
@@ -536,10 +567,10 @@ export function MeetingControlBar({
               id="ctrl-leave-room"
               type="button"
               onClick={() => (isHost ? toggleMenu('leave') : onLeaveRoom())}
-              className="flex h-10 items-center gap-1.5 rounded-full bg-rose-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-rose-500"
+              className="flex h-9 sm:h-10 items-center gap-1.5 rounded-full bg-rose-600 px-3 sm:px-4 text-xs font-semibold text-white transition-colors hover:bg-rose-500"
               title={isHost ? 'Leave or end watch party' : 'Leave watch party'}
             >
-              <PhoneOff size={16} />
+              <PhoneOff size={15} />
               <span className="hidden sm:inline">Leave</span>
             </button>
 

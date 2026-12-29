@@ -30,13 +30,15 @@ export async function captureLocalMovieTracks(
       const timer = window.setTimeout(() => {
         cleanup();
         resolve();
-      }, 6000);
+      }, 4000);
       const cleanup = () => {
         clearTimeout(timer);
         videoEl.removeEventListener('loadeddata', onLoaded);
+        videoEl.removeEventListener('canplay', onLoaded);
         videoEl.removeEventListener('error', onErr);
       };
       videoEl.addEventListener('loadeddata', onLoaded);
+      videoEl.addEventListener('canplay', onLoaded);
       videoEl.addEventListener('error', onErr);
     });
   }
@@ -65,11 +67,29 @@ export async function captureLocalMovieTracks(
     webAudioTrack = null;
   }
 
-  const capturedStream: MediaStream = captureFn.call(videoEl, 30);
-  const videoTracks = capturedStream.getVideoTracks();
+  let capturedStream: MediaStream = captureFn.call(videoEl, 30);
+  let videoTracks = capturedStream.getVideoTracks();
+
+  // On Android Chrome, captureStream() may yield 0 video tracks until the decoder is nudged once
+  if (videoTracks.length === 0) {
+    try {
+      const wasPaused = videoEl.paused;
+      await videoEl.play().catch(() => {});
+      await new Promise((r) => setTimeout(r, 180));
+      capturedStream = captureFn.call(videoEl, 30);
+      videoTracks = capturedStream.getVideoTracks();
+      if (wasPaused) {
+        videoEl.pause();
+        videoEl.currentTime = 0;
+      }
+    } catch {
+      // Handled below
+    }
+  }
+
   if (videoTracks.length === 0) {
     throw new Error(
-      'Could not capture a video track from this movie file. The video codec may be unsupported by your browser.'
+      'Could not capture a video track from this movie file. The video codec may be unsupported by your browser—try the temporary FFmpeg relay.'
     );
   }
 

@@ -45,6 +45,7 @@ interface CustomVideoPlayerProps {
   playback: PlaybackState;
   displayTimeSec: number;
   isMovieOwner: boolean;
+  canPresent: boolean;
   canControlPlayback: boolean;
   isFullscreen: boolean;
   theaterMode: boolean;
@@ -74,6 +75,7 @@ interface CustomVideoPlayerProps {
   onToggleFullscreen: () => void;
   onToggleTheater: () => void;
   onPickLocalMovie: () => void;
+  onRequestPresent: () => void;
   onUploadSubtitleFile: (file: File) => void;
   onSelectSubtitle: (subtitleId: string | null) => void;
   onChangeSubtitleStyle: (patch: Partial<SubtitleStyle>) => void;
@@ -100,6 +102,7 @@ export function CustomVideoPlayer({
   playback,
   displayTimeSec,
   isMovieOwner,
+  canPresent,
   canControlPlayback,
   isFullscreen,
   theaterMode,
@@ -129,6 +132,7 @@ export function CustomVideoPlayer({
   onToggleFullscreen,
   onToggleTheater,
   onPickLocalMovie,
+  onRequestPresent,
   onUploadSubtitleFile,
   onSelectSubtitle,
   onChangeSubtitleStyle,
@@ -433,7 +437,7 @@ export function CustomVideoPlayer({
         }}
       />
 
-      {/* 1. Host local movie OR host FFmpeg relay <video> element */}
+      {/* 1. Host local movie OR host FFmpeg relay <video> element (avoid display:none so mobile Chrome never suspends decoding!) */}
       {(localMovieObjectUrl || (isFfmpegRelay && isMovieOwner)) && (
         <video
           ref={hostVideoRef}
@@ -441,12 +445,15 @@ export function CustomVideoPlayer({
           src={isFfmpegRelay ? movie?.relayUrl : localMovieObjectUrl ?? undefined}
           playsInline
           preload="auto"
+          onLoadedMetadata={() => onHostVideoLoadedData?.()}
           onLoadedData={() => onHostVideoLoadedData?.()}
           onWaiting={() => onLocalBufferingChange(true)}
           onPlaying={() => onLocalBufferingChange(false)}
-          className={`h-full w-full object-contain ${
-            isHostLocalMovie || (isFfmpegRelay && isMovieOwner) ? 'block' : 'hidden'
-          }`}
+          className={
+            isHostLocalMovie || (isFfmpegRelay && isMovieOwner)
+              ? 'h-full w-full object-contain'
+              : 'pointer-events-none absolute h-px w-px opacity-0'
+          }
         />
       )}
 
@@ -479,29 +486,50 @@ export function CustomVideoPlayer({
       {/* Empty Stage when no movie or screen is active yet */}
       {activeShareMode === 'none' && (
         <div className="flex flex-col items-center justify-center px-6 text-center max-w-md">
-          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 text-[#8B5CF6]">
-            <Film size={30} />
+          <div className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-3xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 text-[#8B5CF6]">
+            {localMovieObjectUrl ? (
+              <Loader2 size={28} className="animate-spin" />
+            ) : (
+              <Film size={28} />
+            )}
           </div>
-          <h2 className="mt-5 text-xl font-bold text-white">Cinema Stage Ready</h2>
-          <p className="mt-2 text-sm text-zinc-400">
-            {canControlPlayback
-              ? 'Select a locally downloaded movie to stream directly to everyone in stereo audio, or share your screen.'
-              : 'Waiting for the host to load a movie or start screen sharing. Your video & voice call is already live!'}
+          <h2 className="mt-4 text-lg sm:text-xl font-bold text-white">
+            {localMovieObjectUrl ? 'Preparing Local Movie Stream…' : 'Cinema Stage Ready'}
+          </h2>
+          <p className="mt-2 text-xs sm:text-sm text-zinc-400">
+            {localMovieObjectUrl
+              ? 'Initializing synchronized video and stereo audio tracks…'
+              : canPresent
+                ? 'Select a locally downloaded movie from your device to stream directly to everyone in stereo audio.'
+                : 'Waiting for the host to load a movie. Your video & voice call is already live!'}
           </p>
-          {canControlPlayback && (
-            <button
-              id="stage-select-movie-btn"
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPickLocalMovie();
-              }}
-              className="cinema-btn-primary mt-6"
-            >
-              <Upload size={16} />
-              Select Local Movie
-            </button>
-          )}
+          {!localMovieObjectUrl &&
+            (canPresent ? (
+              <button
+                id="stage-select-movie-btn"
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPickLocalMovie();
+                }}
+                className="cinema-btn-primary mt-5"
+              >
+                <Upload size={16} />
+                Select Local Movie
+              </button>
+            ) : (
+              <button
+                id="stage-request-present-btn"
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestPresent();
+                }}
+                className="cinema-btn-secondary mt-5 text-xs"
+              >
+                Request Permission to Share Movie
+              </button>
+            ))}
         </div>
       )}
 

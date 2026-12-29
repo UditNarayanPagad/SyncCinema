@@ -482,20 +482,20 @@ export function WatchRoomPage({
       localMovieCapturePendingRef.current = inspection;
       setLocalMovieInspection(inspection);
 
-      // If <video> already finished loading this exact objectUrl, capture immediately; otherwise wait for onLoadedData
+      // If <video> already finished loading this exact objectUrl, capture immediately; otherwise wait for onLoadedMetadata/onLoadedData
       window.setTimeout(() => {
         const videoEl = hostVideoRef.current;
         if (
           videoEl &&
           localMovieCapturePendingRef.current?.objectUrl === inspection.objectUrl &&
           videoEl.currentSrc === inspection.objectUrl &&
-          videoEl.readyState >= 2
+          videoEl.readyState >= 1
         ) {
           const pending = localMovieCapturePendingRef.current;
           localMovieCapturePendingRef.current = null;
           void publishLocalMovieFromElement(pending);
         }
-      }, 200);
+      }, 250);
     },
     [caps.canHostDirectStream, publishLocalMovieFromElement]
   );
@@ -1284,6 +1284,7 @@ export function WatchRoomPage({
       playback={snapshot.playback}
       displayTimeSec={displayTimeSec}
       isMovieOwner={isMovieOwner}
+      canPresent={canPresent}
       canControlPlayback={canControlPlayback}
       isFullscreen={isFullscreen}
       theaterMode={theaterMode}
@@ -1366,7 +1367,18 @@ export function WatchRoomPage({
           return next;
         });
       }}
-      onPickLocalMovie={() => movieFileInputRef.current?.click()}
+      onPickLocalMovie={() => {
+        if (!canPresent) {
+          pushToast('info', 'Ask the host for presenter permission first to share a movie.');
+          return;
+        }
+        void audioMixerRef.current?.unlock();
+        movieFileInputRef.current?.click();
+      }}
+      onRequestPresent={() => {
+        socketRef.current?.emit('presenter:request');
+        pushToast('info', 'Sent request to host for permission to share a movie or screen.');
+      }}
       onUploadSubtitleFile={(f) => void handleUploadSubtitleFile(f)}
       onSelectSubtitle={(subtitleId) =>
         socketRef.current?.emit('subtitle:select', { subtitleId })
@@ -1380,7 +1392,7 @@ export function WatchRoomPage({
       onHostVideoLoadedData={() => {
         const pending = localMovieCapturePendingRef.current;
         const videoEl = hostVideoRef.current;
-        if (pending && videoEl && videoEl.currentSrc === pending.objectUrl) {
+        if (pending && videoEl && videoEl.currentSrc === pending.objectUrl && videoEl.readyState >= 1) {
           localMovieCapturePendingRef.current = null;
           void publishLocalMovieFromElement(pending);
         }
@@ -1406,7 +1418,7 @@ export function WatchRoomPage({
   return (
     <div
       ref={appContainerRef}
-      className="flex h-screen w-screen flex-col overflow-hidden bg-[#09090B] text-white"
+      className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#09090B] text-white"
     >
       {/* Hidden local movie file picker for in-room Share/Change Movie */}
       <input
@@ -1423,25 +1435,25 @@ export function WatchRoomPage({
 
       {/* Top Navigation Header (hidden in Fullscreen Movie mode unless hovered, kept compact) */}
       {!isFullscreen && layoutMode !== 'fullscreen-movie' && (
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0E0E12] px-4 py-2.5">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#0E0E12] px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <SyncCinemaLogo size="sm" />
             <div className="hidden h-5 w-px bg-white/10 sm:block" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-sm font-semibold text-white">
+              <div className="flex items-center gap-1.5">
+                <h1 className="truncate text-xs sm:text-sm font-semibold text-white">
                   {snapshot.settings.name}
                 </h1>
                 {snapshot.settings.locked && (
-                  <Lock size={13} className="shrink-0 text-amber-400" />
+                  <Lock size={12} className="shrink-0 text-amber-400" />
                 )}
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+              <div className="flex items-center gap-1.5 whitespace-nowrap text-[10px] sm:text-[11px] text-zinc-400">
                 <span className="font-mono">{snapshot.roomCode}</span>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1">
-                  <Radio size={11} className="text-emerald-400" />
-                  {snapshot.transportMode === 'livekit' ? 'LiveKit SFU' : 'WebRTC Mesh'}
+                  <Radio size={10} className="text-emerald-400" />
+                  {snapshot.transportMode === 'livekit' ? 'SFU' : 'Mesh'}
                 </span>
                 {rttMs > 0 && (
                   <>
@@ -1453,14 +1465,14 @@ export function WatchRoomPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               id="top-invite-btn"
               type="button"
               onClick={() => setInviteModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 px-3 py-1.5 text-xs font-semibold text-[#C4B5FD] transition-colors hover:bg-[#8B5CF6]/25"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 px-2.5 py-1.5 sm:px-3 text-xs font-semibold text-[#C4B5FD] transition-colors hover:bg-[#8B5CF6]/25"
             >
-              <Share2 size={14} />
+              <Share2 size={13} />
               Invite
             </button>
           </div>
@@ -1671,6 +1683,7 @@ export function WatchRoomPage({
         }
         isHost={isHost}
         isMobile={caps.isMobile}
+        supportsDisplayMedia={caps.supportsDisplayMedia}
         audioInputs={audioInputs}
         videoInputs={videoInputs}
         selectedAudioInputId={selectedAudioInputId}
@@ -1701,7 +1714,10 @@ export function WatchRoomPage({
           setFacingMode(next);
           if (camEnabled) void enableLocalCamera('default', next, backgroundBlur);
         }}
-        onShareMovie={() => movieFileInputRef.current?.click()}
+        onShareMovie={() => {
+          void audioMixerRef.current?.unlock();
+          movieFileInputRef.current?.click();
+        }}
         onShareScreen={(withAudio) => void handleStartScreenShare(withAudio)}
         onRequestPresent={() => {
           socketRef.current?.emit('presenter:request');
