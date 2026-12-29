@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #09090b;
+    color: #ffffff;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  /* Custom refined dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.24);
+  }
+}
+
+@layer components {
+  .cinema-glass {
+    background: rgba(24, 24, 27, 0.78);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .cinema-card {
+    background: #18181b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .cinema-input {
+    @apply w-full rounded-xl bg-[#111114] border border-white/10 px-4 py-3 text-sm text-white placeholder-zinc-500 transition-colors focus:border-[#8B5CF6] focus:outline-none focus:ring-2 focus:ring-[#8B5CF6]/25;
+  }
+
+  .cinema-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#8B5CF6] px-5 py-3 text-sm font-semibold text-white transition-all hover:bg-[#7C3AED] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .cinema-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#18181B] border border-white/10 px-5 py-3 text-sm font-medium text-white transition-all hover:bg-[#222227] hover:border-white/20 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}
+
+/* Custom sleek range slider for player timeline & audio mixer */
+input[type='range'].cinema-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].cinema-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+input[type='range'].cinema-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  margin-top: -4.5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].cinema-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+  background: #8b5cf6;
+}

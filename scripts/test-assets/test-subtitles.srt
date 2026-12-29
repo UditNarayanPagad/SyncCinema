@@ -1,0 +1,11 @@
+1
+00:00:00,200 --> 00:00:15,000
+SyncCinema Test Cue 1: Synchronized Opening Scene
+
+2
+00:00:15,200 --> 00:00:35,000
+SyncCinema Test Cue 2: Mid-Movie Seek Verified
+
+3
+00:00:35,200 --> 00:00:45,000
+SyncCinema Test Cue 3: Final Credits

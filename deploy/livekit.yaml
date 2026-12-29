@@ -1,0 +1,30 @@
+# ==============================================================================
+# Self-Hosted LiveKit SFU Configuration for SyncCinema
+# Run with: livekit-server --config deploy/livekit.yaml
+# ==============================================================================
+
+port: 7880
+rtc:
+  port_range_start: 50000
+  port_range_end: 60000
+  tcp_port: 7881
+  use_external_ip: true
+
+# Built-in TURN support inside LiveKit (requires TLS certs for 5349 in production)
+turn:
+  enabled: true
+  udp_port: 3478
+  # domain: turn.yourdomain.com
+  # tls_port: 5349
+
+keys:
+  # Replace before deploying to production!
+  devkey: secret
+
+room:
+  auto_create: true
+  empty_timeout: 300
+  max_participants: 24
+
+logging:
+  level: info

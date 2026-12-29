@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+client/.env
+server/.env
+scripts/test-assets/*.mp4
+scripts/test-assets/*.mkv
+*.log
+.DS_Store
