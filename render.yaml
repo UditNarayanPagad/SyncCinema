@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: synccinema-backend
+    runtime: docker
+    dockerfilePath: ./deploy/Dockerfile.server
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MEDIA_TRANSPORT
+        value: livekit
+      - key: CORS_ORIGIN
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_PUBLIC_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
